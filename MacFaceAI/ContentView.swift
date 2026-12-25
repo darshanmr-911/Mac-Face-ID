@@ -50,6 +50,10 @@ struct ContentView: View {
     @State private var touchIDMessage = ""
     @State private var isTouchIDRunning = false
     @State private var pendingDelete: FaceProfile?
+    @State private var protectedProfiles = true
+    @State private var protectionError = ""
+    private let protectionStore = KeychainStore(service: "com.macfaceai.MacFaceAI")
+    private let protectionAccount = "profiles.requireTouchID"
     @State private var biometricService = BiometricAuthService()
     @State private var hasAppPassword = false
     @State private var currentPassword = ""
@@ -113,6 +117,7 @@ struct ContentView: View {
             handlePendingRecognitionCommand()
         }
         .onAppear {
+            refreshProtection()
             handlePendingRecognitionCommand()
         }
         .confirmationDialog(
@@ -124,7 +129,9 @@ struct ContentView: View {
             titleVisibility: .visible
         ) {
             Button("Delete Face Profile", role: .destructive) {
-                deletePendingProfile()
+                if let profile = pendingDelete {
+                    authorizeProfileChange { deleteProfile(profile) }
+                }
             }
         } message: {
             Text("The encrypted face template will be removed from this Mac.")
@@ -284,7 +291,7 @@ struct ContentView: View {
                                 .textFieldStyle(.roundedBorder)
                                 .disabled(flow == .enrolling)
                             Button(flow == .enrolling ? "Cancel" : "Start registration") {
-                                flow == .enrolling ? stopCapture() : beginEnrollment()
+                                if flow == .enrolling { stopCapture() } else { authorizeProfileChange { beginEnrollment() } }
                             }
                             .buttonStyle(.borderedProminent)
                             .disabled(profileName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && flow != .enrolling)
@@ -379,6 +386,7 @@ struct ContentView: View {
             }
 
             Section("Authentication") {
+                protectionControl
                 Toggle("Allow Touch ID verification in this app", isOn: $settingsStore.settings.allowTouchID)
                 LabeledContent("Biometrics", value: biometricService.availability().detail)
                 Text("Touch ID authorizes actions inside this app only; macOS controls system login authentication.")
@@ -682,7 +690,7 @@ struct ContentView: View {
             date: Date(),
             success: decision.accepted,
             method: .face,
-            detail: decision.reason,
+            detail: decision.accepted ? "Face matched" : "No match",
             similarity: decision.similarity
         )
         if decision.accepted {
@@ -769,10 +777,65 @@ struct ContentView: View {
         }
     }
 
-    private func deletePendingProfile() {
-        guard let pendingDelete else { return }
+    private var protectionControl: some View {
+        VStack(alignment: .leading) {
+            Toggle("Require Touch ID to edit profiles", isOn: Binding(
+                get: { protectedProfiles },
+                set: { value in
+                    authorizeProfileChange(force: true) {
+                        do {
+                            try protectionStore.set(Data([value ? 1 : 0]), account: protectionAccount)
+                            refreshProtection()
+                        } catch { protectionError = error.localizedDescription }
+                    }
+                }
+            ))
+            .disabled(isTouchIDRunning)
+            Text("If enabled, editing profiles or turning off protection requires Touch ID.")
+                .font(.caption)
+            if !protectionError.isEmpty { Text(protectionError).foregroundStyle(.orange) }
+        }
+    }
+
+    private func refreshProtection() {
         do {
+            protectedProfiles = try protectionStore.data(account: protectionAccount).map { $0 != Data([0]) } ?? false
+            protectionError = ""
+        } catch {
+            protectedProfiles = true
+            protectionError = error.localizedDescription
+        }
+    }
+
+    private func authorizeProfileChange(force: Bool = false, action: @escaping @MainActor () -> Void) {
+        guard !isTouchIDRunning else { return }
+        refreshProtection()
+        guard protectionError.isEmpty else { statusMessage = protectionError; return }
+        guard protectedProfiles || force else { action(); return }
+        let origin = section
+        isTouchIDRunning = true
+        Task {
+            defer { isTouchIDRunning = false }
+            do {
+                try await biometricService.authenticate()
+                guard section == origin, NSApp.isActive else {
+                    statusMessage = "Return to MacFace AI and retry."
+                    return
+                }
+                action()
+            } catch {
+                protectionError = error.localizedDescription
+                statusMessage = protectionError
+            }
+        }
+    }
+
+    private func deleteProfile(_ pendingDelete: FaceProfile) {
+        do {
+            stopCapture()
             try library.delete(id: pendingDelete.id)
+            matchDecision = nil
+            settingsStore.settings.lastResult = nil
             statusMessage = "Deleted \(pendingDelete.displayName)'s face profile."
         } catch {
             statusMessage = "Could not delete the profile: \(error.localizedDescription)"

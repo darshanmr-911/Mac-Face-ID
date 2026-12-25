@@ -21,6 +21,9 @@ final class FaceLibrary {
         do {
             let store = try makeStore()
             let database = try store.load(featurePrintRevision: FaceEmbedder.preferredRevision)
+            guard database.version == TemplateDatabase.currentVersion else {
+                throw MacFaceError.message("This database needs a compatible version of MacFace AI.")
+            }
             storedRevision = database.featurePrintRevision
             profiles = database.profiles.sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
             if !database.profiles.isEmpty && database.featurePrintRevision != FaceEmbedder.preferredRevision {
@@ -62,14 +65,18 @@ final class FaceLibrary {
     }
 
     func delete(id: UUID) throws {
+        if profiles.count == 1, profiles.first?.id == id {
+            try deleteAll()
+            return
+        }
         try persist(profiles.filter { $0.id != id })
     }
 
     func deleteAll() throws {
         let store = try makeStore()
         try store.deleteFile()
-        try keychain.delete(account: keyAccount)
         profiles = []
+        try keychain.delete(account: keyAccount)
         storedRevision = FaceEmbedder.preferredRevision
         loadError = nil
     }
@@ -92,7 +99,7 @@ final class FaceLibrary {
         loadError = nil
     }
 
-    private func makeStore() throws -> EncryptedTemplateStore {
+    private func makeStore() throws -> any TemplateStorage {
         let directory = try AppPaths.supportDirectory()
         let url = directory.appendingPathComponent("templates.sealed")
         fileURL = url

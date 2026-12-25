@@ -50,15 +50,18 @@ struct BiometricAuthService: Sendable {
 
     func authenticate() async throws {
         let context = LAContext()
-        context.localizedCancelTitle = "Use App Password"
+        context.localizedCancelTitle = "Cancel"
         var error: NSError?
         guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) else {
             throw BiometricError.unavailable(error?.localizedDescription ?? "Touch ID is not available.")
         }
+        guard context.biometryType == .touchID else {
+            throw BiometricError.unavailable("Touch ID is required.")
+        }
         do {
             let success = try await context.evaluatePolicy(
                 .deviceOwnerAuthenticationWithBiometrics,
-                localizedReason: "Unlock MacFace AI. This uses Touch ID for the app and does not change the macOS login window."
+                localizedReason: "Authorize this action in MacFace AI."
             )
             if !success {
                 throw BiometricError.failed("Touch ID did not succeed.")

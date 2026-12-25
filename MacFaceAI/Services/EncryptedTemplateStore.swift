@@ -1,7 +1,13 @@
 import CryptoKit
 import Foundation
 
-struct EncryptedTemplateStore: Sendable {
+protocol TemplateStorage: Sendable {
+    func load(featurePrintRevision: Int) throws -> TemplateDatabase
+    func save(_ database: TemplateDatabase) throws
+    func deleteFile() throws
+}
+
+struct EncryptedTemplateStore: TemplateStorage {
     var fileURL: URL
     var key: SymmetricKey
 
