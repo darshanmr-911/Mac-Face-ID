@@ -34,11 +34,16 @@ enum MatchPolicy {
         var scored: [ScoredProfile] = []
         scored.reserveCapacity(usable.count)
         for profile in usable {
-            guard let appearance = bestCosine(probe.featurePrint, profile.samples.map(\.featurePrint)) else {
-                continue
+            // Both checks must refer to the same enrollment frame.
+            let pairs = profile.samples.compactMap { sample -> ScoredProfile? in
+                guard probe.featurePrint.count == sample.featurePrint.count,
+                      !probe.geometry.isEmpty, probe.geometry.count == sample.geometry.count else { return nil }
+                let appearance = Double(Similarity.cosine(probe.featurePrint, sample.featurePrint))
+                let shape = Double(Similarity.cosine(probe.geometry, sample.geometry))
+                guard appearance.isFinite, shape.isFinite else { return nil }
+                return ScoredProfile(profile: profile, appearance: appearance, geometry: shape)
             }
-            let geometry = bestCosine(probe.geometry, profile.samples.map(\.geometry))
-            scored.append(ScoredProfile(profile: profile, appearance: appearance, geometry: geometry))
+            if let best = pairs.max(by: { $0.appearance < $1.appearance }) { scored.append(best) }
         }
 
         guard let best = scored.max(by: { $0.appearance < $1.appearance }) else {
@@ -96,14 +101,5 @@ enum MatchPolicy {
         var profile: FaceProfile
         var appearance: Double
         var geometry: Double?
-    }
-
-    private static func bestCosine(_ probe: [Float], _ samples: [[Float]]) -> Double? {
-        guard !probe.isEmpty else { return nil }
-        let scores = samples.compactMap { sample -> Double? in
-            guard sample.count == probe.count, !sample.isEmpty else { return nil }
-            return Double(Similarity.cosine(probe, sample))
-        }
-        return scores.max()
     }
 }

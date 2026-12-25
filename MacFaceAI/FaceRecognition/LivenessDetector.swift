@@ -3,6 +3,7 @@ import Foundation
 struct PoseSample: Equatable, Sendable {
     var time: TimeInterval
     var facePresent: Bool
+    var box: CGRect?
     var yaw: Float?
     var pitch: Float?
     var roll: Float?
@@ -50,7 +51,7 @@ enum LivenessPhase: Equatable, Sendable {
         case .turnOtherSide:
             return "Turn your head to the other side."
         case .passed:
-            return "Liveness check passed."
+            return "Movement complete. Face forward and hold still."
         case .failed(let reason):
             return reason
         }
@@ -116,7 +117,8 @@ struct LivenessDetector: Sendable {
     private(set) var phase: LivenessPhase = .waitingForFace
     private var startedAt: TimeInterval?
     private var phaseStartedAt: TimeInterval?
-    private var missingSince: TimeInterval?
+    private var previous: PoseSample?
+    private var closedAt: TimeInterval?
     private var recentYaw: [(time: TimeInterval, yaw: Float)] = []
     private var centerYaw: Float = 0
     private var firstDirection: Float = 0
@@ -134,7 +136,7 @@ struct LivenessDetector: Sendable {
     }
 
     mutating func ingest(_ sample: PoseSample) -> LivenessPhase {
-        if phase.isTerminalFailure || phase == .passed {
+        if phase.isTerminalFailure {
             return phase
         }
         if startedAt == nil {
@@ -145,19 +147,22 @@ struct LivenessDetector: Sendable {
             return phase
         }
 
-        guard sample.facePresent else {
-            if phase == .waitingForFace {
-                return phase
-            }
-            if missingSince == nil {
-                missingSince = sample.time
-            }
-            if let missingSince, sample.time - missingSince > 0.8 {
-                phase = .failed("Your face left the frame. Step back into view and try again.")
-            }
+        guard sample.facePresent, let box = sample.box, let yaw = sample.yaw,
+              let roll = sample.roll, abs(roll) < 0.55, abs(yaw) < 1,
+              abs(box.midX - 0.5) < 0.3, abs(box.midY - 0.5) < 0.3 else {
+            if previous != nil { phase = .failed("Face tracking lost. Center one face and retry.") }
             return phase
         }
-        missingSince = nil
+        if let previous, let old = previous.box, let oldYaw = previous.yaw {
+            let gap = sample.time - previous.time
+            guard gap > 0, gap < 0.8, abs(yaw - oldYaw) < 0.55,
+                  old.intersection(box).width > old.width * 0.45,
+                  old.intersection(box).height > old.height * 0.45 else {
+                phase = .failed("Tracking changed abruptly. Move slowly and retry.")
+                return phase
+            }
+        }
+        previous = sample
 
         switch phase {
         case .waitingForFace:
@@ -179,7 +184,7 @@ struct LivenessDetector: Sendable {
 
     private mutating func ingestHold(_ sample: PoseSample) {
         guard let yaw = sample.yaw, let roll = sample.roll else { return }
-        guard abs(roll) < 0.55 else {
+        guard abs(yaw) < 0.18, abs(roll) < 0.25 else {
             recentYaw.removeAll()
             return
         }
@@ -212,7 +217,12 @@ struct LivenessDetector: Sendable {
         let baseline = opennessHistory.map(\.value).max() ?? 0
         guard baseline > 0.05 else { return }
         if !sawClosedEyes && openness < baseline * 0.62 {
+            closedAt = sample.time
             sawClosedEyes = true
+        }
+        if let closedAt, sample.time - closedAt > 0.7 {
+            phase = .failed("Blink took too long. Try again.")
+            return
         }
         if sawClosedEyes && openness > baseline * 0.85 {
             transition(to: .turnOneSide, at: sample.time)

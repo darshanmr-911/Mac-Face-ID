@@ -46,6 +46,12 @@ struct FaceSnapshot: Sendable {
 }
 
 final class FaceAnalyzer: @unchecked Sendable {
+    private let provider: any EmbeddingProvider
+
+    init(provider: any EmbeddingProvider = FaceEmbedder()) {
+        self.provider = provider
+    }
+
     private let processor = FaceImageProcessor()
     private var lastEmbeddingTime: TimeInterval = -.greatestFiniteMagnitude
     private let embeddingInterval: TimeInterval = 0.2
@@ -103,7 +109,7 @@ final class FaceAnalyzer: @unchecked Sendable {
                 }
                 if embed && faces.count == 1 && time - lastEmbeddingTime >= embeddingInterval {
                     lastEmbeddingTime = time
-                    snapshot.featurePrint = try FaceEmbedder.featurePrint(of: aligned.image)
+                    snapshot.featurePrint = try provider.embed(aligned.image)
                 }
             } else {
                 snapshot.statusNote = snapshot.statusNote ?? "Keep both eyes visible so the face can be aligned"

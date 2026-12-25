@@ -276,7 +276,7 @@ struct ContentView: View {
                     VStack(alignment: .leading, spacing: 14) {
                         Text("Register a face")
                             .font(.headline)
-                        Text("Enter a name, then keep one face in frame while six samples are captured.")
+                        Text("Complete the movement check, then face forward for six samples.")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                         HStack {
@@ -290,6 +290,7 @@ struct ContentView: View {
                             .disabled(profileName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && flow != .enrolling)
                         }
                         if flow == .enrolling {
+                            livenessProgress
                             Text(camera.snapshot?.statusNote ?? camera.dashboardStatus)
                             ProgressView(value: Double(enrollmentSamples.count), total: Double(enrollmentSampleLimit))
                             Text("Captured \(enrollmentSamples.count) of \(enrollmentSampleLimit) samples")
@@ -573,6 +574,8 @@ struct ContentView: View {
         lastEnrollmentSampleTime = -.greatestFiniteMagnitude
         matchDecision = nil
         statusMessage = "Center your face and hold still while samples are collected."
+        livenessDetector.reset()
+        livenessPhase = .waitingForFace
         flow = .enrolling
         startPreview()
     }
@@ -598,6 +601,27 @@ struct ContentView: View {
     private func processLatestSnapshot() {
         guard let snapshot = camera.snapshot else { return }
 
+        if flow != .idle && (flow == .enrolling || settingsStore.settings.requireLiveness) {
+            livenessPhase = livenessDetector.ingest(
+                PoseSample(
+                    time: snapshot.time,
+                    facePresent: snapshot.facesCount == 1,
+                    box: snapshot.boundingBox,
+                    yaw: snapshot.yaw,
+                    pitch: snapshot.pitch,
+                    roll: snapshot.roll,
+                    eyeOpenness: snapshot.eyeOpenness
+                )
+            )
+            if case .failed(let reason) = livenessPhase {
+                statusMessage = reason
+                flow = .idle
+                stopCapture()
+                return
+            }
+            guard livenessPhase == .passed else { return }
+        }
+
         switch flow {
         case .idle:
             break
@@ -613,6 +637,12 @@ struct ContentView: View {
               let featurePrint = snapshot.featurePrint,
               let geometry = snapshot.geometry,
               snapshot.time - lastEnrollmentSampleTime >= 0.45 else {
+            return
+        }
+        if let first = enrollmentSamples.first,
+           Similarity.cosine(first.featurePrint, featurePrint) < 0.72 {
+            statusMessage = "Samples changed too much. Try again in steady light."
+            stopCapture()
             return
         }
         lastEnrollmentSampleTime = snapshot.time
@@ -640,26 +670,6 @@ struct ContentView: View {
     }
 
     private func processRecognitionFrame(_ snapshot: FaceSnapshot) {
-        if settingsStore.settings.requireLiveness {
-            livenessPhase = livenessDetector.ingest(
-                PoseSample(
-                    time: snapshot.time,
-                    facePresent: snapshot.facesCount == 1,
-                    yaw: snapshot.yaw,
-                    pitch: snapshot.pitch,
-                    roll: snapshot.roll,
-                    eyeOpenness: snapshot.eyeOpenness
-                )
-            )
-            if case .failed(let reason) = livenessPhase {
-                statusMessage = reason
-                flow = .idle
-                stopCapture()
-                return
-            }
-            guard livenessPhase == .passed else { return }
-        }
-
         guard snapshot.facesCount == 1, let feature = snapshot.featurePrint,
               let geometry = snapshot.geometry else { return }
         let decision = MatchPolicy.decide(

@@ -2,7 +2,15 @@ import CoreGraphics
 import Foundation
 import Vision
 
-enum FaceEmbedder {
+protocol EmbeddingProvider: Sendable {
+    func embed(_ image: CGImage) throws -> [Float]
+}
+
+struct FaceEmbedder: EmbeddingProvider {
+    func embed(_ image: CGImage) throws -> [Float] {
+        try Self.featurePrint(of: image)
+    }
+
     static var preferredRevision: Int {
         let supported = VNGenerateImageFeaturePrintRequest.supportedRevisions
         if supported.contains(VNGenerateImageFeaturePrintRequestRevision2) {
