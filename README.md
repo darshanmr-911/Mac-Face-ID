@@ -1,6 +1,6 @@
 # MacFace AI
 
-MacFace AI is a macOS app prototype for local face enrollment and recognition. It uses Apple's Vision framework to analyze camera frames and compare face feature prints. Touch ID and an app-specific password are also available as authentication options inside the app.
+MacFace AI is a macOS app prototype for local face enrollment and recognition. It uses Apple's Vision framework to analyze camera frames and compare face feature prints. Touch ID can protect profile edits. The existing app password can be managed separately and does not authorize profile edits.
 
 > **Prototype notice:** MacFace AI does not unlock or replace the macOS login window. Face matching scores are not calibrated for secure account authentication, and camera-based liveness checks cannot guarantee protection against sophisticated spoofing.
 
@@ -19,8 +19,8 @@ Face analysis uses Apple's Vision image feature prints; this project does not in
 
 ## Requirements
 
-- macOS 14 or later
-- Xcode with a Swift toolchain that supports the project
+- Apple Silicon with macOS 14 or later
+- Xcode with Swift 6 (checked with Xcode 27.3)
 - A Mac camera for face enrollment and recognition
 - Touch ID hardware for Touch ID verification (optional)
 
@@ -40,3 +40,24 @@ xcodebuild -project MacFaceAI.xcodeproj -scheme MacFaceAI -configuration Debug b
 ## Privacy and storage
 
 Face processing and matching are performed locally. Encrypted face templates are stored in the app's Application Support directory, and the encryption key is stored in Keychain. The app requests camera access for live face analysis. Touch ID uses macOS LocalAuthentication and authorizes actions inside this app only.
+
+## Local validation build
+
+Use a stable signing identity when testing existing Keychain access. The following ad hoc build is for local evaluation. To avoid touching existing data, use a separate macOS test account.
+
+```sh
+swift test
+swift test -c release
+xcodebuild -project MacFaceAI.xcodeproj -scheme MacFaceAI -configuration Release -derivedDataPath build CODE_SIGN_IDENTITY=- build
+open build/Build/Products/Release/MacFaceAI.app
+```
+
+For login-item testing, copy the app into Applications using Finder without replacing an existing installation. Open it there and use Settings → Launch at login. Check System Settings → General → Login Items if macOS requests approval.
+
+Start at Overview. Grant camera permission, choose a device, enter a new profile name and follow the blink and turn prompts. Face forward again for six samples, verify the new profile and optionally protect profile changes with Touch ID. Use Settings → Review setup to repeat. If permission is denied, enable MacFace AI in System Settings → Privacy & Security → Camera and reopen the app.
+
+**Existing profiles** retain their encrypted data. A corrected crop centers the eyes before generating the feature print. Earlier samples lack an alignment version and are excluded from matching. Test with a new name first. Reusing a name and confirming replacement overwrites that profile after successful enrollment. Deleting the last profile also attempts to delete the template key. Deletion cannot erase backups or guarantee physical erasure on SSDs. Clear check history separately in Settings. No camera frames are written by the pipeline.
+
+The optional Touch ID setting gates profile edits in the UI. The key itself is accessible to the app while the Keychain is available. Losing Touch ID access with protection enabled can block further edits. Demo sessions grant no system privileges and expire on inactivity of the app or at the selected time limit. The existing multi-profile library shares one encrypted database and one key. It provides no per-person security isolation.
+
+See [validation notes and remaining tests](docs/Validation.md).
