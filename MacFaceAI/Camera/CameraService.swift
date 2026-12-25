@@ -9,11 +9,12 @@ final class CameraService {
     private(set) var snapshot: FaceSnapshot?
     private(set) var frameID: UInt64 = 0
     private var clients = 0
-    private let engine = CameraEngine()
+    private let engine: any CameraDriving
 
     var session: AVCaptureSession { engine.session }
 
-    init() {
+    init(engine: any CameraDriving = CameraEngine()) {
+        self.engine = engine
         engine.setHandlers(
             snapshot: { [weak self] snapshot in
                 guard let self, clients > 0, status == .running else { return }
@@ -50,7 +51,7 @@ final class CameraService {
         case .requestingPermission:
             return "Waiting for camera permission"
         case .denied:
-            return "Camera access is denied"
+            return "Enable MacFace AI in System Settings → Privacy & Security → Camera, then reopen the app."
         case .failed(let message):
             return message
         case .stopped:

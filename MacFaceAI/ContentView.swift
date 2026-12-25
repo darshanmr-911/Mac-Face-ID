@@ -37,6 +37,7 @@ struct ContentView: View {
     @State private var passwordService = PasswordService(keychain: KeychainStore(service: "com.macfaceai.MacFaceAI"))
     @State private var section: AppSection? = .overview
     @State private var flow = CaptureFlow.idle
+    @State private var captureID: UUID?
     @State private var isCameraActive = false
     @State private var profileName = ""
     @State private var enrollmentSamples: [EnrollmentSample] = []
@@ -81,6 +82,14 @@ struct ContentView: View {
                 }
             }
             .frame(minWidth: 620, minHeight: 520)
+        }
+        .task(id: captureID) {
+            guard let id = captureID else { return }
+            do { try await Task.sleep(for: .seconds(flow == .idle ? 90 : 45)) }
+            catch { return }
+            guard captureID == id else { return }
+            stopCapture()
+            statusMessage = "Camera timed out. Check lighting and start again."
         }
         .preferredColorScheme(preferredColorScheme)
         .onChange(of: scenePhase) { _, phase in
@@ -281,6 +290,7 @@ struct ContentView: View {
                             .disabled(profileName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && flow != .enrolling)
                         }
                         if flow == .enrolling {
+                            Text(camera.snapshot?.statusNote ?? camera.dashboardStatus)
                             ProgressView(value: Double(enrollmentSamples.count), total: Double(enrollmentSampleLimit))
                             Text("Captured \(enrollmentSamples.count) of \(enrollmentSampleLimit) samples")
                                 .font(.caption)
@@ -529,12 +539,14 @@ struct ContentView: View {
 
     private func startPreview() {
         guard !isCameraActive else { return }
+        captureID = UUID()
         camera.acquire()
         isCameraActive = true
     }
 
     private func stopCapture() {
         flow = .idle
+        captureID = nil
         enrollmentSamples.removeAll()
         if isCameraActive { camera.release() }
         isCameraActive = false
@@ -609,7 +621,7 @@ struct ContentView: View {
                 featurePrint: featurePrint,
                 geometry: geometry,
                 quality: snapshot.quality ?? 0,
-                capturedAt: Date()
+                capturedAt: Date(), alignmentVersion: 2
             )
         )
         guard enrollmentSamples.count >= enrollmentSampleLimit else { return }

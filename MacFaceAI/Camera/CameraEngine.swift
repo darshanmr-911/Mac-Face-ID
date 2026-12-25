@@ -10,7 +10,15 @@ enum CameraStatus: Equatable, Sendable {
     case failed(String)
 }
 
-final class CameraEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
+protocol CameraDriving {
+    var session: AVCaptureSession { get }
+    func start()
+    func stop()
+    func setHandlers(snapshot: @escaping @MainActor @Sendable (FaceSnapshot) -> Void,
+                     status: @escaping @MainActor @Sendable (CameraStatus) -> Void)
+}
+
+final class CameraEngine: NSObject, CameraDriving, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
     let session = AVCaptureSession()
     private let sessionQueue = DispatchQueue(label: "com.macfaceai.camera.session")
     private let outputQueue = DispatchQueue(label: "com.macfaceai.camera.output")
@@ -34,6 +42,22 @@ final class CameraEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate
         callbackLock.unlock()
     }
 
+    override init() {
+        super.init()
+        for name in [AVCaptureSession.wasInterruptedNotification, AVCaptureSession.runtimeErrorNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(interrupted),
+                                                   name: name, object: session)
+        }
+    }
+
+    @objc private func interrupted(_ notification: Notification) {
+        sessionQueue.async { [weak self] in
+            guard let self, wantsCapture else { return }
+            session.stopRunning()
+            emit(status: .failed("Camera interrupted. Check your connection and retry."))
+        }
+    }
+
     func start() {
         sessionQueue.async { [weak self] in
             self?.wantsCapture = true
@@ -48,6 +72,13 @@ final class CameraEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate
                 self.session.stopRunning()
             }
             self.wantsCapture = false
+            if self.configured {
+                self.session.beginConfiguration()
+                self.session.inputs.forEach(self.session.removeInput)
+                self.session.outputs.forEach(self.session.removeOutput)
+                self.session.commitConfiguration()
+                self.configured = false
+            }
             self.outputQueue.sync {}
             self.emit(status: .stopped)
         }

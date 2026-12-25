@@ -33,23 +33,26 @@ final class FaceImageProcessor: @unchecked Sendable {
     }
 
     private func renderAligned(pixelBuffer: CVPixelBuffer, left: Point2, right: Point2) -> CGImage? {
+        guard let transform = Self.alignment(left, right, side: CGFloat(outputSide)) else { return nil }
+        let aligned = CIImage(cvPixelBuffer: pixelBuffer).transformed(by: transform)
+        let rect = CGRect(x: 0, y: 0, width: outputSide, height: outputSide)
+        return context.createCGImage(aligned, from: rect)
+    }
+
+    static func alignment(_ first: Point2, _ second: Point2, side: CGFloat) -> CGAffineTransform? {
+        let (left, right) = first.x < second.x ? (first, second) : (second, first)
         let dx = CGFloat(right.x - left.x)
         let dy = CGFloat(right.y - left.y)
         let distance = hypot(dx, dy)
         guard distance > 8 else { return nil }
         let angle = atan2(dy, dx)
-        let scale = (CGFloat(outputSide) * 0.38) / distance
+        let scale = (side * 0.38) / distance
         let midX = CGFloat(left.x + right.x) * 0.5
         let midY = CGFloat(left.y + right.y) * 0.5
-        let side = CGFloat(outputSide)
-        let transform = CGAffineTransform(translationX: -midX, y: -midY)
+        return CGAffineTransform(translationX: side / 2, y: side / 2)
             .rotated(by: -angle)
             .scaledBy(x: scale, y: scale)
-            .translatedBy(x: side * 0.5, y: side * 0.5)
-        let aligned = CIImage(cvPixelBuffer: pixelBuffer)
-            .transformed(by: transform)
-            .cropped(to: CGRect(x: 0, y: 0, width: side, height: side))
-        return context.createCGImage(aligned, from: aligned.extent)
+            .translatedBy(x: -midX, y: -midY)
     }
 
     private func points(_ region: VNFaceLandmarkRegion2D?, imageSize: CGSize) -> [Point2] {

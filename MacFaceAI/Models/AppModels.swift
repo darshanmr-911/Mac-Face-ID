@@ -87,6 +87,7 @@ struct EnrollmentSample: Codable, Equatable, Sendable {
     var geometry: [Float]
     var quality: Float
     var capturedAt: Date
+    var alignmentVersion: Int?
 }
 
 struct FaceProfile: Codable, Equatable, Identifiable, Sendable {

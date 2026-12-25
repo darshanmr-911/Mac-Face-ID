@@ -18,6 +18,15 @@ struct FaceSnapshot: Sendable {
     var geometry: [Float]?
     var statusNote: String?
 
+    var qualityWarning: String? {
+        guard let box = boundingBox, box.width >= 0.12, abs(box.midX - 0.5) < 0.22,
+              abs(box.midY - 0.5) < 0.25 else { return "Move closer and center your face." }
+        guard let yaw, let roll, abs(yaw) < 0.24, abs(roll) < 0.25,
+              abs(pitch ?? 0) < 0.35 else { return "Look straight at the camera." }
+        guard let quality, quality >= 0.35 else { return "Poor image. Add light and hold still." }
+        return nil
+    }
+
     static func empty(frameID: UInt64, time: TimeInterval) -> FaceSnapshot {
         FaceSnapshot(
             frameID: frameID,
@@ -57,6 +66,7 @@ final class FaceAnalyzer: @unchecked Sendable {
             }
             if faces.count > 1 {
                 snapshot.statusNote = "More than one face is in frame"
+                return snapshot
             }
             snapshot.boundingBox = primary.boundingBox
             snapshot.yaw = floatNumber(primary.yaw)
@@ -87,6 +97,10 @@ final class FaceAnalyzer: @unchecked Sendable {
             if let aligned = processor.alignedFace(pixelBuffer: pixelBuffer, observation: landmarked) {
                 snapshot.geometry = aligned.geometry
                 snapshot.eyeOpenness = aligned.eyeOpenness
+                if let note = snapshot.qualityWarning {
+                    snapshot.statusNote = note
+                    return snapshot
+                }
                 if embed && faces.count == 1 && time - lastEmbeddingTime >= embeddingInterval {
                     lastEmbeddingTime = time
                     snapshot.featurePrint = try FaceEmbedder.featurePrint(of: aligned.image)

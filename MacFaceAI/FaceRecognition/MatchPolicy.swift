@@ -7,7 +7,7 @@ enum MatchPolicy {
     static let ambiguityMargin = 0.02
 
     static func decide(probe: ProbeEmbedding, profiles: [FaceProfile], threshold: Double) -> MatchDecision {
-        let usable = profiles.filter { !$0.samples.isEmpty }
+        let usable = profiles.filter { !$0.samples.isEmpty && $0.samples.allSatisfy { $0.alignmentVersion == 2 } }
         guard !usable.isEmpty else {
             return MatchDecision(
                 accepted: false,
@@ -16,7 +16,7 @@ enum MatchPolicy {
                 similarity: 0,
                 geometrySimilarity: nil,
                 sampleCount: 0,
-                reason: "No faces are enrolled on this Mac."
+                reason: profiles.isEmpty ? "No faces are enrolled on this Mac." : "Older crops cannot be verified. Register again with the corrected alignment."
             )
         }
         guard !probe.featurePrint.isEmpty else {
