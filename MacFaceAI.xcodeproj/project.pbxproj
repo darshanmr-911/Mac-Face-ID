@@ -36,6 +36,9 @@
 		B0000000000000000000001C /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A0000000000000000000001C /* Security.framework */; };
 		B0000000000000000000001D /* CryptoKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A0000000000000000000001D /* CryptoKit.framework */; };
 		B0000000000000000000001E /* CameraPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000020 /* CameraPreview.swift */; };
+		B0000000000000000000001F /* AppState.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000021 /* AppState.swift */; };
+		B00000000000000000000020 /* MenuBarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000022 /* MenuBarView.swift */; };
+		B00000000000000000000021 /* LaunchAtLoginService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000023 /* LaunchAtLoginService.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -71,6 +74,9 @@
 		A0000000000000000000001E /* MacFaceAI.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = MacFaceAI.entitlements; sourceTree = "<group>"; };
 		A0000000000000000000001F /* MacFaceAI.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MacFaceAI.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A00000000000000000000020 /* CameraPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraPreview.swift; sourceTree = "<group>"; };
+		A00000000000000000000021 /* AppState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppState.swift; sourceTree = "<group>"; };
+		A00000000000000000000022 /* MenuBarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarView.swift; sourceTree = "<group>"; };
+		A00000000000000000000023 /* LaunchAtLoginService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchAtLoginService.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -104,10 +110,12 @@
 		F00000000000000000000002 /* MacFaceAI */ = {
 			isa = PBXGroup;
 			children = (
+				F00000000000000000000013 /* App */,
 				F00000000000000000000003 /* Authentication */,
 				F00000000000000000000004 /* Camera */,
 				F00000000000000000000005 /* FaceRecognition */,
 				F00000000000000000000006 /* Models */,
+				F00000000000000000000014 /* MenuBar */,
 				F00000000000000000000007 /* Resources */,
 				F00000000000000000000008 /* Security */,
 				F00000000000000000000009 /* Services */,
@@ -116,6 +124,18 @@
 				A00000000000000000000002 /* ContentView.swift */,
 			);
 			path = MacFaceAI;
+			sourceTree = "<group>";
+		};
+		F00000000000000000000013 /* App */ = {
+			isa = PBXGroup;
+			children = (A00000000000000000000021 /* AppState.swift */,);
+			path = App;
+			sourceTree = "<group>";
+		};
+		F00000000000000000000014 /* MenuBar */ = {
+			isa = PBXGroup;
+			children = (A00000000000000000000022 /* MenuBarView.swift */,);
+			path = MenuBar;
 			sourceTree = "<group>";
 		};
 		F00000000000000000000003 /* Authentication */ = {
@@ -179,6 +199,7 @@
 				A00000000000000000000012 /* EncryptedTemplateStore.swift */,
 				A00000000000000000000013 /* FaceLibrary.swift */,
 				A00000000000000000000014 /* SettingsStore.swift */,
+				A00000000000000000000023 /* LaunchAtLoginService.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -293,6 +314,9 @@
 				B00000000000000000000014 /* SettingsStore.swift in Sources */,
 				B00000000000000000000015 /* AppPaths.swift in Sources */,
 				B0000000000000000000001E /* CameraPreview.swift in Sources */,
+				B0000000000000000000001F /* AppState.swift in Sources */,
+				B00000000000000000000020 /* MenuBarView.swift in Sources */,
+				B00000000000000000000021 /* LaunchAtLoginService.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

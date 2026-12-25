@@ -31,7 +31,7 @@ private enum CaptureFlow: Equatable {
 }
 
 struct ContentView: View {
-    @State private var camera = CameraService()
+    @Environment(AppState.self) private var appState
     @State private var settingsStore = SettingsStore()
     @State private var library = FaceLibrary(keychain: KeychainStore(service: "com.macfaceai.MacFaceAI"))
     @State private var passwordService = PasswordService(keychain: KeychainStore(service: "com.macfaceai.MacFaceAI"))
@@ -43,7 +43,7 @@ struct ContentView: View {
     @State private var lastEnrollmentSampleTime: TimeInterval = -.greatestFiniteMagnitude
     @State private var livenessDetector = LivenessDetector()
     @State private var livenessPhase: LivenessPhase = .waitingForFace
-    @State private var latestProbe: ProbeEmbedding?
+    @Environment(\.scenePhase) private var scenePhase
     @State private var matchDecision: MatchDecision?
     @State private var statusMessage = ""
     @State private var touchIDMessage = ""
@@ -83,8 +83,28 @@ struct ContentView: View {
             .frame(minWidth: 620, minHeight: 520)
         }
         .preferredColorScheme(preferredColorScheme)
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { stopCapture() }
+        }
+        .onChange(of: section) { _, destination in
+            if destination != (flow == .enrolling ? .faces : .overview) { stopCapture() }
+        }
+        .onChange(of: camera.status) { _, status in
+            switch status {
+            case .denied, .failed:
+                statusMessage = camera.dashboardStatus
+                stopCapture()
+            default: break
+            }
+        }
         .onChange(of: camera.frameID) { _, _ in
             processLatestSnapshot()
+        }
+        .onChange(of: appState.pendingRecognitionCommand) { _, _ in
+            handlePendingRecognitionCommand()
+        }
+        .onAppear {
+            handlePendingRecognitionCommand()
         }
         .confirmationDialog(
             "Delete \(pendingDelete?.displayName ?? "this profile")?",
@@ -505,6 +525,8 @@ struct ContentView: View {
         }
     }
 
+    private var camera: CameraService { appState.camera }
+
     private func startPreview() {
         guard !isCameraActive else { return }
         camera.acquire()
@@ -514,15 +536,27 @@ struct ContentView: View {
     private func stopCapture() {
         flow = .idle
         enrollmentSamples.removeAll()
-        latestProbe = nil
+        if isCameraActive { camera.release() }
         isCameraActive = false
-        camera.release()
+        appState.setRecognitionActive(false)
+    }
+
+    private func handlePendingRecognitionCommand() {
+        guard let command = appState.pendingRecognitionCommand else { return }
+        appState.consume(command)
+        switch command.action {
+        case .start:
+            section = .overview
+            beginRecognition()
+        case .stop:
+            stopCapture()
+        }
     }
 
     private func beginEnrollment() {
         let name = profileName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return }
-        stopCaptureIfNeeded()
+        stopCapture()
         enrollmentSamples = []
         lastEnrollmentSampleTime = -.greatestFiniteMagnitude
         matchDecision = nil
@@ -532,13 +566,13 @@ struct ContentView: View {
     }
 
     private func beginRecognition() {
-        guard !library.profiles.isEmpty else {
+        guard library.loadError == nil, !library.profiles.isEmpty else {
             statusMessage = "Enroll a face profile before starting recognition."
+            appState.setRecognitionActive(false)
             return
         }
-        stopCaptureIfNeeded()
+        stopCapture()
         matchDecision = nil
-        latestProbe = nil
         livenessDetector.reset()
         livenessPhase = .waitingForFace
         statusMessage = settingsStore.settings.requireLiveness
@@ -546,13 +580,7 @@ struct ContentView: View {
             : "Keep one face in frame for local matching."
         flow = .recognizing
         startPreview()
-    }
-
-    private func stopCaptureIfNeeded() {
-        if isCameraActive {
-            camera.release()
-            isCameraActive = false
-        }
+        appState.setRecognitionActive(true)
     }
 
     private func processLatestSnapshot() {
@@ -591,21 +619,15 @@ struct ContentView: View {
             statusMessage = "\(profileName.trimmingCharacters(in: .whitespacesAndNewlines)) was enrolled on this Mac."
             profileName = ""
             flow = .idle
-            stopCaptureIfNeeded()
+            stopCapture()
         } catch {
             statusMessage = error.localizedDescription
             flow = .idle
-            stopCaptureIfNeeded()
+            stopCapture()
         }
     }
 
     private func processRecognitionFrame(_ snapshot: FaceSnapshot) {
-        if snapshot.facesCount == 1,
-           let featurePrint = snapshot.featurePrint,
-           let geometry = snapshot.geometry {
-            latestProbe = ProbeEmbedding(featurePrint: featurePrint, geometry: geometry)
-        }
-
         if settingsStore.settings.requireLiveness {
             livenessPhase = livenessDetector.ingest(
                 PoseSample(
@@ -620,15 +642,16 @@ struct ContentView: View {
             if case .failed(let reason) = livenessPhase {
                 statusMessage = reason
                 flow = .idle
-                stopCaptureIfNeeded()
+                stopCapture()
                 return
             }
             guard livenessPhase == .passed else { return }
         }
 
-        guard let latestProbe else { return }
+        guard snapshot.facesCount == 1, let feature = snapshot.featurePrint,
+              let geometry = snapshot.geometry else { return }
         let decision = MatchPolicy.decide(
-            probe: latestProbe,
+            probe: ProbeEmbedding(featurePrint: feature, geometry: geometry),
             profiles: library.profiles,
             threshold: settingsStore.settings.similarityThreshold
         )
@@ -645,7 +668,7 @@ struct ContentView: View {
         }
         statusMessage = decision.reason
         flow = .idle
-        stopCaptureIfNeeded()
+        stopCapture()
     }
 
     private func verifyWithTouchID() {

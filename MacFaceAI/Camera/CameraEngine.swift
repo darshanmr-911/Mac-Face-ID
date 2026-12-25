@@ -16,16 +16,17 @@ final class CameraEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate
     private let outputQueue = DispatchQueue(label: "com.macfaceai.camera.output")
     private let analyzer = FaceAnalyzer()
     private let callbackLock = NSLock()
-    private var snapshotHandler: (@Sendable (FaceSnapshot) -> Void)?
-    private var statusHandler: (@Sendable (CameraStatus) -> Void)?
+    private var snapshotHandler: (@MainActor @Sendable (FaceSnapshot) -> Void)?
+    private var statusHandler: (@MainActor @Sendable (CameraStatus) -> Void)?
     private var configured = false
+    private var wantsCapture = false
     private var askedPermission = false
     private var nextFrame: UInt64 = 0
     private let logger = Logger(subsystem: "com.macfaceai.MacFaceAI", category: "camera")
 
     func setHandlers(
-        snapshot: @escaping @Sendable (FaceSnapshot) -> Void,
-        status: @escaping @Sendable (CameraStatus) -> Void
+        snapshot: @escaping @MainActor @Sendable (FaceSnapshot) -> Void,
+        status: @escaping @MainActor @Sendable (CameraStatus) -> Void
     ) {
         callbackLock.lock()
         snapshotHandler = snapshot
@@ -35,6 +36,7 @@ final class CameraEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate
 
     func start() {
         sessionQueue.async { [weak self] in
+            self?.wantsCapture = true
             self?.startOnSessionQueue()
         }
     }
@@ -45,7 +47,8 @@ final class CameraEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate
             if self.session.isRunning {
                 self.session.stopRunning()
             }
-            self.askedPermission = false
+            self.wantsCapture = false
+            self.outputQueue.sync {}
             self.emit(status: .stopped)
         }
     }
@@ -67,6 +70,7 @@ final class CameraEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate
                 sessionQueue.async { [weak self] in
                     guard let self else { return }
                     self.askedPermission = false
+                    guard self.wantsCapture else { return }
                     if granted {
                         self.startOnSessionQueue()
                     } else {
@@ -120,6 +124,7 @@ final class CameraEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate
         ]
         output.setSampleBufferDelegate(self, queue: outputQueue)
         guard session.canAddOutput(output) else {
+            session.removeInput(input)
             throw MacFaceError.message("Video output is not available for this camera.")
         }
         session.addOutput(output)

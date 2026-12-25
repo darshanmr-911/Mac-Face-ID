@@ -16,15 +16,13 @@ final class CameraService {
     init() {
         engine.setHandlers(
             snapshot: { [weak self] snapshot in
-                Task { @MainActor in
-                    self?.snapshot = snapshot
-                    self?.frameID = snapshot.frameID
-                }
+                guard let self, clients > 0, status == .running else { return }
+                self.snapshot = snapshot
+                frameID = snapshot.frameID
             },
             status: { [weak self] status in
-                Task { @MainActor in
-                    self?.status = status
-                }
+                guard let self, clients > 0 else { return }
+                self.status = status
             }
         )
     }
@@ -39,6 +37,7 @@ final class CameraService {
     func release() {
         clients = max(0, clients - 1)
         if clients == 0 {
+            status = .stopped
             engine.stop()
             snapshot = nil
         }

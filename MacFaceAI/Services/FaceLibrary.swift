@@ -35,6 +35,7 @@ final class FaceLibrary {
     }
 
     func upsert(displayName: String, samples: [EnrollmentSample]) throws {
+        if let loadError { throw MacFaceError.message(loadError) }
         let name = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else {
             throw MacFaceError.message("Enter a name for this face.")
@@ -102,6 +103,9 @@ final class FaceLibrary {
     private func encryptionKey() throws -> SymmetricKey {
         if let stored = try keychain.data(account: keyAccount) {
             return try TemplateCrypto.key(from: stored)
+        }
+        if let fileURL, FileManager.default.fileExists(atPath: fileURL.path) {
+            throw MacFaceError.message("The saved template key is missing. Restore Keychain access and reopen MacFace AI.")
         }
         let key = TemplateCrypto.makeKey()
         try keychain.set(TemplateCrypto.rawKey(key), account: keyAccount)

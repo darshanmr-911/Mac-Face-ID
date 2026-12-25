@@ -11,6 +11,9 @@ MacFace AI is a macOS app prototype for local face enrollment and recognition. I
 - Optionally verify with Touch ID or configure an app-specific password.
 - Adjust the face-match similarity threshold and app appearance.
 - Keep encrypted face templates on the Mac, with the encryption key stored in Keychain.
+- Use the menu bar to open the dashboard, start or stop recognition, and optionally enable launch at login.
+
+Starting recognition from the menu bar opens the dashboard, where camera access and the existing recognition flow are managed. Enabling launch at login is an explicit user action; macOS may also require approval in Login Items settings.
 
 Face analysis uses Apple's Vision image feature prints; this project does not include an ArcFace Core ML model. Camera analysis, feature extraction, and template matching run on-device.
 
