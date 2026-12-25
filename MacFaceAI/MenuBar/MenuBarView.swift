@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 
 struct MenuBarView: View {
+    @AppStorage("floatingScan") private var floatingScan = true
     let appState: AppState
 
     @Environment(\.openWindow) private var openWindow
@@ -30,6 +31,8 @@ struct MenuBarView: View {
                 openWindow(id: "dashboard")
             }
         }
+
+        Toggle("Floating scan guidance", isOn: $floatingScan)
 
         Button("Open Dashboard") {
             openWindow(id: "dashboard")

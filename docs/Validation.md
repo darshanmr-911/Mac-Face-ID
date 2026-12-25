@@ -4,7 +4,7 @@
 
 1. In the app, Vision produces a demo decision. [LocalAuthentication](https://developer.apple.com/documentation/localauthentication/logging-a-user-into-your-app-with-face-id-or-touch-id) requests system biometric evaluation for app actions.
 2. During an unlocked session, a menu command opens the dashboard for user-initiated capture. Capture stops on scene inactivity, navigation away from the workflow, timeout or cancellation.
-3. The status capsule is part of the preview. It has no privileged position over the login window. Apple documents a configurable [lock screen message](https://support.apple.com/en-md/guide/mac-help/mchl8e8b6a34/mac).
+3. In addition to the preview capsule, an optional nonactivating panel floats above the active app during scans. It has no privileged position over the login window. Apple documents a configurable [lock screen message](https://support.apple.com/en-md/guide/mac-help/mchl8e8b6a34/mac).
 4. Apple documents password, Touch ID and Apple Watch for Mac unlock. [Platform SSO](https://support.apple.com/en-is/guide/deployment/dep7bbb05313/1/web/1.0) has separate managed identity requirements. No supported route was identified for a standalone sandboxed app to submit an arbitrary Vision score to unlock a locked session. This build does not attempt system authentication.
 
 ## Evidence by phase

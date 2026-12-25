@@ -14,6 +14,7 @@ struct RecognitionCommand: Equatable {
 @MainActor
 @Observable
 final class AppState {
+    @ObservationIgnored lazy var scanPanel = ScanPanel()
     let camera = CameraService()
 
     private(set) var isRecognitionActive = false

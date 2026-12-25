@@ -40,6 +40,8 @@ struct ContentView: View {
     @Environment(AppState.self) private var appState
     @AppStorage("setupComplete") private var setupComplete = false
     @AppStorage("cameraID") private var cameraID = ""
+    @AppStorage("floatingScan") private var floatingScan = true
+    @AppStorage("scanMetrics") private var scanMetrics = false
     @AppStorage("showCapsule") private var showCapsule = true
     @State private var session: DemoSession?
     @State private var confirmReplacement = false
@@ -109,13 +111,17 @@ struct ContentView: View {
             catch { return }
             if session == current { endSession() }
         }
+        .onChange(of: scanSignal) { _, signal in
+            if let signal { appState.scanPanel.show(signal) }
+        }
+        .onChange(of: floatingScan) { if !floatingScan { appState.scanPanel.hide() } }
         .onChange(of: sessionSeconds) { endSession() }
         .task(id: captureID) {
             guard let id = captureID else { return }
             do { try await Task.sleep(for: .seconds(flow == .idle ? 90 : 45)) }
             catch { return }
             guard captureID == id else { return }
-            stopCapture()
+            finishScan(false, detail: "Camera timed out. Restart when ready.")
             statusMessage = "Camera timed out. Check lighting and start again."
         }
         .tint(.cyan)
@@ -130,13 +136,13 @@ struct ContentView: View {
             }
         }
         .onChange(of: section) { _, destination in
-            if destination != (flow == .enrolling ? .faces : .overview) { stopCapture() }
+            if isCameraActive && destination != (flow == .enrolling ? .faces : .overview) { stopCapture() }
         }
         .onChange(of: camera.status) { _, status in
             switch status {
             case .denied, .failed:
                 statusMessage = camera.dashboardStatus
-                stopCapture()
+                finishScan(false, detail: "Camera unavailable. Check the dashboard.")
             default: break
             }
         }
@@ -234,6 +240,7 @@ struct ContentView: View {
                                 .foregroundStyle(.secondary)
                         }
 
+                        measurements
                         Button(isCameraActive ? "Stop camera" : "Start camera") {
                             isCameraActive ? stopCapture() : startPreview()
                         }
@@ -347,6 +354,7 @@ struct ContentView: View {
                         }
                         if flow == .enrolling {
                             livenessProgress
+                            measurements
                             Text(camera.snapshot?.statusNote ?? camera.dashboardStatus)
                             ProgressView(value: Double(enrollmentSamples.count), total: Double(enrollmentSampleLimit))
                             Text("Captured \(enrollmentSamples.count) of \(enrollmentSampleLimit) samples")
@@ -434,6 +442,8 @@ struct ContentView: View {
 
             Section("Camera") {
                 cameraPicker
+                Toggle("Floating scan guidance", isOn: $floatingScan)
+                Toggle("Live scan measurements", isOn: $scanMetrics)
                 Toggle("Top-center preview status", isOn: $showCapsule)
                 Button("Review setup") {
                     setupComplete = false
@@ -702,6 +712,52 @@ struct ContentView: View {
 
     private var camera: CameraService { appState.camera }
 
+    @ViewBuilder private var measurements: some View {
+        if scanMetrics, flow != .idle, let frame = camera.snapshot {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Live measurements").font(.headline)
+                HStack {
+                    Text("Faces \(frame.facesCount)")
+                    Text("Quality \(metric(frame.quality))")
+                    Text("Yaw \(metric(frame.yaw)) rad")
+                    Text("Eyes \(metric(frame.eyeOpenness))")
+                }
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+                Text("Eye openness is a ratio. Quality is Vision’s image score.")
+                    .font(.caption2)
+            }
+        }
+    }
+
+    private func metric(_ value: Float?) -> String {
+        value.map { $0.formatted(.number.precision(.fractionLength(2))) } ?? "—"
+    }
+
+    private var scanSignal: ScanSignal? {
+        guard floatingScan, isCameraActive, flow != .idle else { return nil }
+        let title = flow == .enrolling ? "Enrollment" : "In-app verification"
+        let challenge = flow == .enrolling || setup == .verify || settingsStore.settings.requireLiveness
+        if challenge && livenessPhase != .passed {
+            let guidance = livenessPhase == .waitingForFace ? camera.snapshot?.statusNote : nil
+            return ScanSignal(title: title, detail: guidance ?? livenessPhase.instruction,
+                              progress: 0.08 + Double(livenessPhase.stepIndex) * 0.16)
+        }
+        let fraction = flow == .enrolling ? Double(enrollmentSamples.count) / 6 : Double(confirmation.count) / 3
+        let base = challenge ? 0.7 : 0.08
+        return ScanSignal(title: title, detail: camera.snapshot?.statusNote ?? "Face forward and hold still.",
+                          progress: base + (1 - base) * fraction)
+    }
+
+    private func finishScan(_ success: Bool, detail: String) {
+        stopCapture()
+        if floatingScan {
+            appState.scanPanel.show(ScanSignal(title: success ? "Check complete" : "Try again",
+                                              detail: detail, progress: 1,
+                                              result: success ? .success : .failure))
+        }
+    }
+
     private func startPreview() {
         guard !isCameraActive else { return }
         captureID = UUID()
@@ -710,6 +766,7 @@ struct ContentView: View {
     }
 
     private func stopCapture() {
+        appState.scanPanel.hide()
         flow = .idle
         captureID = nil
         enrollmentSamples.removeAll()
@@ -795,8 +852,7 @@ struct ContentView: View {
             )
             if case .failed(let reason) = livenessPhase {
                 statusMessage = reason
-                flow = .idle
-                stopCapture()
+                finishScan(false, detail: reason)
                 return
             }
             guard livenessPhase == .passed else { return }
@@ -822,7 +878,7 @@ struct ContentView: View {
         if let first = enrollmentSamples.first,
            Similarity.cosine(first.featurePrint, featurePrint) < 0.72 {
             statusMessage = "Samples changed too much. Try again in steady light."
-            stopCapture()
+            finishScan(false, detail: statusMessage)
             return
         }
         lastEnrollmentSampleTime = snapshot.time
@@ -846,12 +902,10 @@ struct ContentView: View {
                 section = .overview
             }
             profileName = ""
-            flow = .idle
-            stopCapture()
+            finishScan(true, detail: "Profile saved on this Mac.")
         } catch {
             statusMessage = error.localizedDescription
-            flow = .idle
-            stopCapture()
+            finishScan(false, detail: "Profile could not be saved.")
         }
     }
 
@@ -890,8 +944,7 @@ struct ContentView: View {
             settingsStore.settings.successfulAuthentications += 1
         }
         statusMessage = decision.reason
-        flow = .idle
-        stopCapture()
+        finishScan(decision.accepted, detail: decision.accepted ? "Face verified in MacFace AI." : "Face did not match.")
     }
 
     private func verifyWithTouchID() {

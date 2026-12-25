@@ -61,3 +61,10 @@ Start at Overview. Grant camera permission, choose a device, enter a new profile
 The optional Touch ID setting gates profile edits in the UI. The key itself is accessible to the app while the Keychain is available. Losing Touch ID access with protection enabled can block further edits. Demo sessions grant no system privileges and expire on inactivity of the app or at the selected time limit. The existing multi-profile library shares one encrypted database and one key. It provides no per-person security isolation.
 
 See [validation notes and remaining tests](docs/Validation.md).
+
+## Scan guidance and profile controls
+
+- Choose **Floating scan guidance** in the menu bar or Camera settings. During a scan, a click-through panel appears near the top of the active display. A ring tracks challenge and capture progress. Results disappear after two seconds. The panel hides when the app becomes inactive.
+- Enable **Live scan measurements** in Camera settings to inspect the number of faces, Vision quality, yaw in radians and eye openness during verification or enrollment. These measurements are transient.
+- In **Face profiles**, choose **Pause** to exclude a profile from matching while retaining its encrypted samples. **Resume** restores eligibility. The same optional Touch ID check applies to these edits. Re-enrolling under an existing name replaces that record with an active profile.
+- Verification requires three consecutive accepted probes for the same profile. Invalid frames, a change of candidate or a gap over one second reset progress. This consistency rule has no measured spoof-resistance or accuracy guarantee.
