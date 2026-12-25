@@ -41,6 +41,10 @@ struct ContentView: View {
     @AppStorage("setupComplete") private var setupComplete = false
     @AppStorage("cameraID") private var cameraID = ""
     @AppStorage("showCapsule") private var showCapsule = true
+    @State private var session: DemoSession?
+    @State private var confirmReplacement = false
+    @AppStorage("sessionSeconds") private var sessionSeconds = 60
+    @AppStorage("strictTurns") private var strictTurns = false
     @State private var setup = SetupStep.welcome
     @State private var verificationTarget: UUID?
     @State private var settingsStore = SettingsStore()
@@ -98,6 +102,13 @@ struct ContentView: View {
             }
             .frame(minWidth: 620, minHeight: 520)
         }
+        .task(id: session) {
+            guard let current = session else { return }
+            do { try await Task.sleep(until: current.expires, clock: .continuous) }
+            catch { return }
+            if session == current { endSession() }
+        }
+        .onChange(of: sessionSeconds) { endSession() }
         .task(id: captureID) {
             guard let id = captureID else { return }
             do { try await Task.sleep(for: .seconds(flow == .idle ? 90 : 45)) }
@@ -109,7 +120,13 @@ struct ContentView: View {
         .tint(.cyan)
         .preferredColorScheme(preferredColorScheme)
         .onChange(of: scenePhase) { _, phase in
-            if phase != .active { stopCapture() }
+            if phase != .active {
+                stopCapture()
+                endSession()
+                currentPassword = ""
+                newPassword = ""
+                passwordConfirmation = ""
+            }
         }
         .onChange(of: section) { _, destination in
             if destination != (flow == .enrolling ? .faces : .overview) { stopCapture() }
@@ -162,6 +179,12 @@ struct ContentView: View {
                 )
 
                 if !setupComplete { setupGuide }
+                if session != nil {
+                    HStack {
+                        Label("In-app demo active", systemImage: "checkmark.shield")
+                        Button("End session") { endSession() }
+                    }
+                }
                 HStack(spacing: 16) {
                     metricCard(title: "Enrolled faces", value: "\(library.profiles.count)", symbol: "person.2")
                     metricCard(title: "Camera", value: camera.status == .running ? "Active" : "Standby", symbol: "camera")
@@ -307,9 +330,18 @@ struct ContentView: View {
                                 .textFieldStyle(.roundedBorder)
                                 .disabled(flow == .enrolling)
                             Button(flow == .enrolling ? "Cancel" : "Start registration") {
-                                if flow == .enrolling { stopCapture() } else { authorizeProfileChange { beginEnrollment() } }
+                                if flow == .enrolling { stopCapture() } else if profileExists {
+                                    confirmReplacement = true
+                                } else {
+                                    authorizeProfileChange { beginEnrollment() }
+                                }
                             }
                             .buttonStyle(.borderedProminent)
+                            .confirmationDialog("Replace this profile after successful enrollment?", isPresented: $confirmReplacement) {
+                                Button("Replace profile", role: .destructive) {
+                                    authorizeProfileChange { beginEnrollment() }
+                                }
+                            }
                             .disabled(profileName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && flow != .enrolling)
                         }
                         if flow == .enrolling {
@@ -397,7 +429,28 @@ struct ContentView: View {
                     section = .overview
                 }
             }
+            Section("Session") {
+                Picker("End demo after", selection: $sessionSeconds) {
+                    Text("30 seconds").tag(30)
+                    Text("1 minute").tag(60)
+                    Text("5 minutes").tag(300)
+                }
+                Toggle("Launch at login", isOn: Binding(
+                    get: { appState.launchAtLoginStatus == .enabled },
+                    set: { appState.setLaunchAtLogin($0) }
+                ))
+                Text(appState.launchAtLoginError ?? appState.launchAtLoginStatus.title)
+            }
+            Section("Diagnostics") {
+                Text(camera.dashboardStatus)
+                Text("Vision revision \(FaceEmbedder.preferredRevision) · \(library.profiles.count) encrypted profiles")
+                if let error = library.loadError { Text(error).foregroundStyle(.orange) }
+                Button("Reload saved profiles") { library.reload() }
+                Text("If capture stops, reconnect the camera and retry. Use even lighting and avoid glare on glasses.")
+            }
             Section("Recognition") {
+                Toggle("Require wider head turns", isOn: $strictTurns)
+                Text("Disabling movement checks allows a photo to match in demo mode. Enrollment and setup verification always require movement.")
                 Toggle("Require blink and head-turn liveness check", isOn: $settingsStore.settings.requireLiveness)
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
@@ -460,6 +513,13 @@ struct ContentView: View {
             }
 
             Section("Privacy") {
+                Button("Manage or delete face profiles") { section = .faces }
+                Button("Clear local check history") {
+                    settingsStore.settings.lastResult = nil
+                    settingsStore.settings.successfulAuthentications = 0
+                    AuditLogStore().clear()
+                    endSession()
+                }
                 Label("Face analysis and template matching run locally.", systemImage: "iphone.and.lock")
                 Label("Encrypted templates are kept in the app's Application Support folder; the encryption key is in Keychain.", systemImage: "lock.doc")
                 Text("The recognizer uses Apple's Vision image feature prints. This project does not include an ArcFace Core ML model.")
@@ -658,6 +718,18 @@ struct ContentView: View {
         }
     }
 
+    private var profileExists: Bool {
+        let name = profileName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return library.profiles.contains { $0.displayName.caseInsensitiveCompare(name) == .orderedSame }
+    }
+
+    private func endSession() {
+        session = nil
+        matchDecision = nil
+        touchIDMessage = ""
+        statusMessage = ""
+    }
+
     private func beginEnrollment() {
         let name = profileName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return }
@@ -665,8 +737,9 @@ struct ContentView: View {
         enrollmentSamples = []
         lastEnrollmentSampleTime = -.greatestFiniteMagnitude
         matchDecision = nil
-        statusMessage = "Center your face and hold still while samples are collected."
-        livenessDetector.reset()
+
+        endSession()
+        livenessDetector = LivenessDetector(turnThreshold: strictTurns ? 0.40 : 0.28)
         livenessPhase = .waitingForFace
         flow = .enrolling
         startPreview()
@@ -680,7 +753,8 @@ struct ContentView: View {
         }
         stopCapture()
         matchDecision = nil
-        livenessDetector.reset()
+        endSession()
+        livenessDetector = LivenessDetector(turnThreshold: strictTurns ? 0.40 : 0.28)
         livenessPhase = .waitingForFace
         statusMessage = settingsStore.settings.requireLiveness
             ? "Follow the blink and head-turn instructions."
@@ -787,6 +861,7 @@ struct ContentView: View {
             similarity: decision.similarity
         )
         if decision.accepted {
+            session = DemoSession(seconds: sessionSeconds)
             settingsStore.settings.successfulAuthentications += 1
         }
         statusMessage = decision.reason
@@ -802,6 +877,8 @@ struct ContentView: View {
             defer { isTouchIDRunning = false }
             do {
                 try await biometricService.authenticate()
+                guard NSApp.isActive else { return }
+                session = DemoSession(seconds: sessionSeconds)
                 touchIDMessage = "Touch ID verified for MacFace AI."
                 settingsStore.settings.lastResult = LastAuthResult(
                     date: Date(),
@@ -926,6 +1003,7 @@ struct ContentView: View {
     private func deleteProfile(_ pendingDelete: FaceProfile) {
         do {
             stopCapture()
+            endSession()
             try library.delete(id: pendingDelete.id)
             matchDecision = nil
             settingsStore.settings.lastResult = nil

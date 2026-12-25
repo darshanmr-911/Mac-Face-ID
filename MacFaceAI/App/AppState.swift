@@ -55,3 +55,13 @@ final class AppState {
         }
     }
 }
+
+struct DemoSession: Equatable {
+    let expires: ContinuousClock.Instant
+
+    init(seconds: Int, now: ContinuousClock.Instant = .now) {
+        expires = now.advanced(by: .seconds(seconds))
+    }
+
+    func valid(at now: ContinuousClock.Instant) -> Bool { now < expires }
+}
