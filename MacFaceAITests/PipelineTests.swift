@@ -142,3 +142,19 @@ private func profile() -> FaceProfile {
     #expect(hits == 1000)
     print("Benchmark 1000 matches: \(elapsed)")
 }
+
+@Test func pausedProfileAndConfirmation() throws {
+    var face = profile()
+    face.paused = true
+    let decoded = try JSONDecoder().decode(FaceProfile.self, from: JSONEncoder().encode(face))
+    let probe = ProbeEmbedding(featurePrint: [3, 4], geometry: [1, 0])
+    #expect(!MatchPolicy.decide(probe: probe, profiles: [decoded], threshold: 0.8).accepted)
+    face.paused = false
+    #expect(MatchPolicy.decide(probe: probe, profiles: [face], threshold: 0.8).accepted)
+    var run = MatchConfirmation()
+    let results = [run.accept(face.id, at: 0), run.accept(face.id, at: 0),
+                   run.accept(UUID(), at: 0.2), run.accept(face.id, at: 0.4),
+                   run.accept(face.id, at: 2), run.accept(face.id, at: 2.2),
+                   run.accept(face.id, at: 2.4)]
+    #expect(results == [false, false, false, false, false, false, true])
+}

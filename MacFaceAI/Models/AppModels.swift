@@ -97,6 +97,12 @@ struct FaceProfile: Codable, Equatable, Identifiable, Sendable {
     var updatedAt: Date
     var samples: [EnrollmentSample]
 
+    var paused: Bool?
+
+    var canMatch: Bool {
+        paused != true && !samples.isEmpty && samples.allSatisfy { $0.alignmentVersion == 2 }
+    }
+
     var averageQuality: Float {
         guard !samples.isEmpty else { return 0 }
         return samples.reduce(0) { $0 + $1.quality } / Float(samples.count)

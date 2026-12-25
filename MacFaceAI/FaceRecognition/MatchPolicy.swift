@@ -7,7 +7,7 @@ enum MatchPolicy {
     static let ambiguityMargin = 0.02
 
     static func decide(probe: ProbeEmbedding, profiles: [FaceProfile], threshold: Double) -> MatchDecision {
-        let usable = profiles.filter { !$0.samples.isEmpty && $0.samples.allSatisfy { $0.alignmentVersion == 2 } }
+        let usable = profiles.filter(\.canMatch)
         guard !usable.isEmpty else {
             return MatchDecision(
                 accepted: false,
@@ -16,7 +16,7 @@ enum MatchPolicy {
                 similarity: 0,
                 geometrySimilarity: nil,
                 sampleCount: 0,
-                reason: profiles.isEmpty ? "No faces are enrolled on this Mac." : "Older crops cannot be verified. Register again with the corrected alignment."
+                reason: profiles.isEmpty ? "No faces are enrolled on this Mac." : "Resume a profile or register again with the corrected alignment."
             )
         }
         guard !probe.featurePrint.isEmpty else {
@@ -101,5 +101,24 @@ enum MatchPolicy {
         var profile: FaceProfile
         var appearance: Double
         var geometry: Double?
+    }
+}
+
+
+/// Require a short, uninterrupted run of decisions for the same profile.
+struct MatchConfirmation {
+    private(set) var count = 0
+    private var candidate: UUID?
+    private var lastTime: TimeInterval?
+
+    mutating func accept(_ id: UUID, at time: TimeInterval) -> Bool {
+        if let lastTime, time <= lastTime { return false }
+        if candidate != id || time - (lastTime ?? time) > 1 {
+            candidate = id
+            count = 0
+        }
+        lastTime = time
+        count += 1
+        return count >= 3
     }
 }

@@ -60,6 +60,7 @@ struct ContentView: View {
     @State private var livenessDetector = LivenessDetector()
     @State private var livenessPhase: LivenessPhase = .waitingForFace
     @Environment(\.scenePhase) private var scenePhase
+    @State private var confirmation = MatchConfirmation()
     @State private var matchDecision: MatchDecision?
     @State private var statusMessage = ""
     @State private var touchIDMessage = ""
@@ -398,6 +399,17 @@ struct ContentView: View {
                                         .foregroundStyle(.secondary)
                                 }
                                 Spacer()
+                                Button(profile.paused == true ? "Resume" : "Pause") {
+                                    authorizeProfileChange {
+                                        stopCapture()
+                                        endSession()
+                                        do {
+                                            try library.setPaused(profile.paused != true, id: profile.id)
+                                            statusMessage = profile.paused == true ? "Profile resumed." : "Profile paused."
+                                        } catch { statusMessage = error.localizedDescription }
+                                    }
+                                }
+                                .disabled(isCameraActive || isTouchIDRunning || setup == .verify)
                                 Button(role: .destructive) {
                                     pendingDelete = profile
                                 } label: {
@@ -746,8 +758,8 @@ struct ContentView: View {
     }
 
     private func beginRecognition() {
-        guard library.loadError == nil, !library.profiles.isEmpty else {
-            statusMessage = "Enroll a face profile before starting recognition."
+        guard library.loadError == nil, library.profiles.contains(where: \.canMatch) else {
+            statusMessage = library.loadError ?? "Resume a profile or enroll a face before starting recognition."
             appState.setRecognitionActive(false)
             return
         }
@@ -759,6 +771,7 @@ struct ContentView: View {
         statusMessage = settingsStore.settings.requireLiveness
             ? "Follow the blink and head-turn instructions."
             : "Keep one face in frame for local matching."
+        confirmation = MatchConfirmation()
         flow = .recognizing
         startPreview()
         appState.setRecognitionActive(true)
@@ -766,6 +779,7 @@ struct ContentView: View {
 
     private func processLatestSnapshot() {
         guard let snapshot = camera.snapshot else { return }
+        if !snapshot.hasSingleFace || snapshot.statusNote != nil { confirmation = MatchConfirmation() }
 
         if flow != .idle && (flow == .enrolling || setup == .verify || settingsStore.settings.requireLiveness) {
             livenessPhase = livenessDetector.ingest(
@@ -844,11 +858,22 @@ struct ContentView: View {
     private func processRecognitionFrame(_ snapshot: FaceSnapshot) {
         guard snapshot.hasSingleFace, let feature = snapshot.featurePrint,
               let geometry = snapshot.geometry else { return }
-        let decision = MatchPolicy.decide(
+        var decision = MatchPolicy.decide(
             probe: ProbeEmbedding(featurePrint: feature, geometry: geometry),
             profiles: library.profiles,
             threshold: settingsStore.settings.similarityThreshold
         )
+        if setup == .verify, decision.accepted, decision.profileID != verificationTarget {
+            decision.accepted = false
+            decision.profileID = nil
+            decision.displayName = nil
+            decision.reason = "This face does not match the profile being set up."
+        }
+        if decision.accepted, let id = decision.profileID,
+           !confirmation.accept(id, at: snapshot.time) {
+            statusMessage = "Hold still · Confirming \(confirmation.count) of 3"
+            return
+        }
         if setup == .verify, decision.accepted, decision.profileID == verificationTarget {
             setup = .protection
         }

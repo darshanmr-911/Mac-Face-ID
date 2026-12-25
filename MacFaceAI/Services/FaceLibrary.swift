@@ -64,6 +64,16 @@ final class FaceLibrary {
         try persist(next)
     }
 
+    func setPaused(_ paused: Bool, id: UUID) throws {
+        if let loadError { throw MacFaceError.message(loadError) }
+        var next = profiles
+        guard let index = next.firstIndex(where: { $0.id == id }) else {
+            throw MacFaceError.message("Reload the profile list and try again.")
+        }
+        next[index].paused = paused
+        try persist(next)
+    }
+
     func delete(id: UUID) throws {
         if profiles.count == 1, profiles.first?.id == id {
             try deleteAll()
