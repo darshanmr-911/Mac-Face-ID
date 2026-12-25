@@ -18,6 +18,8 @@ struct FaceSnapshot: Sendable {
     var geometry: [Float]?
     var statusNote: String?
 
+    var hasSingleFace: Bool { facesCount == 1 }
+
     var qualityWarning: String? {
         guard let box = boundingBox, box.width >= 0.12, abs(box.midX - 0.5) < 0.22,
               abs(box.midY - 0.5) < 0.25 else { return "Move closer and center your face." }
@@ -79,6 +81,7 @@ final class FaceAnalyzer: @unchecked Sendable {
             snapshot.pitch = floatNumber(primary.pitch)
             snapshot.roll = floatNumber(primary.roll)
 
+            guard embed else { return snapshot }
             let landmarksRequest = VNDetectFaceLandmarksRequest()
             landmarksRequest.revision = VNDetectFaceLandmarksRequest.currentRevision
             if VNDetectFaceLandmarksRequest.revision(landmarksRequest.revision, supportsConstellation: .constellation76Points) {
@@ -100,16 +103,17 @@ final class FaceAnalyzer: @unchecked Sendable {
                 snapshot.statusNote = snapshot.statusNote ?? "Face landmarks were not available"
                 return snapshot
             }
-            if let aligned = processor.alignedFace(pixelBuffer: pixelBuffer, observation: landmarked) {
+            let render = snapshot.qualityWarning == nil && time - lastEmbeddingTime >= embeddingInterval
+            if let aligned = processor.alignedFace(pixelBuffer: pixelBuffer, observation: landmarked, render: render) {
                 snapshot.geometry = aligned.geometry
                 snapshot.eyeOpenness = aligned.eyeOpenness
                 if let note = snapshot.qualityWarning {
                     snapshot.statusNote = note
                     return snapshot
                 }
-                if embed && faces.count == 1 && time - lastEmbeddingTime >= embeddingInterval {
+                if let image = aligned.image {
                     lastEmbeddingTime = time
-                    snapshot.featurePrint = try provider.embed(aligned.image)
+                    snapshot.featurePrint = try provider.embed(image)
                 }
             } else {
                 snapshot.statusNote = snapshot.statusNote ?? "Keep both eyes visible so the face can be aligned"

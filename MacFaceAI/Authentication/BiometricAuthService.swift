@@ -23,6 +23,10 @@ struct BiometricAvailability: Equatable, Sendable {
 }
 
 struct BiometricAuthService: Sendable {
+    static func supportsTouchID(canEvaluate: Bool, type: LABiometryType) -> Bool {
+        canEvaluate && type == .touchID
+    }
+
     func availability() -> BiometricAvailability {
         let context = LAContext()
         var error: NSError?
@@ -55,7 +59,7 @@ struct BiometricAuthService: Sendable {
         guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) else {
             throw BiometricError.unavailable(error?.localizedDescription ?? "Touch ID is not available.")
         }
-        guard context.biometryType == .touchID else {
+        guard Self.supportsTouchID(canEvaluate: true, type: context.biometryType) else {
             throw BiometricError.unavailable("Touch ID is required.")
         }
         do {

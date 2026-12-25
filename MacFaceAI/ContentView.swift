@@ -217,7 +217,7 @@ struct ContentView: View {
                                     .padding(.top, 12)
                             }
                             .overlay(alignment: .bottomLeading) {
-                                if let snapshot = camera.snapshot, snapshot.facesCount == 1 {
+                                if let snapshot = camera.snapshot, snapshot.hasSingleFace {
                                     Label("Face detected", systemImage: "viewfinder")
                                         .font(.caption.weight(.medium))
                                         .padding(.horizontal, 12)
@@ -693,7 +693,7 @@ struct ContentView: View {
     private func startPreview() {
         guard !isCameraActive else { return }
         captureID = UUID()
-        camera.acquire(deviceID: cameraID)
+        camera.acquire(deviceID: cameraID, analyze: flow != .idle)
         isCameraActive = true
     }
 
@@ -771,7 +771,7 @@ struct ContentView: View {
             livenessPhase = livenessDetector.ingest(
                 PoseSample(
                     time: snapshot.time,
-                    facePresent: snapshot.facesCount == 1,
+                    facePresent: snapshot.hasSingleFace,
                     box: snapshot.boundingBox,
                     yaw: snapshot.yaw,
                     pitch: snapshot.pitch,
@@ -799,7 +799,7 @@ struct ContentView: View {
     }
 
     private func captureEnrollmentSample(from snapshot: FaceSnapshot) {
-        guard snapshot.facesCount == 1,
+        guard snapshot.hasSingleFace,
               let featurePrint = snapshot.featurePrint,
               let geometry = snapshot.geometry,
               snapshot.time - lastEnrollmentSampleTime >= 0.45 else {
@@ -842,7 +842,7 @@ struct ContentView: View {
     }
 
     private func processRecognitionFrame(_ snapshot: FaceSnapshot) {
-        guard snapshot.facesCount == 1, let feature = snapshot.featurePrint,
+        guard snapshot.hasSingleFace, let feature = snapshot.featurePrint,
               let geometry = snapshot.geometry else { return }
         let decision = MatchPolicy.decide(
             probe: ProbeEmbedding(featurePrint: feature, geometry: geometry),

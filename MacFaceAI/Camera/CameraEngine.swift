@@ -12,7 +12,7 @@ enum CameraStatus: Equatable, Sendable {
 
 protocol CameraDriving {
     var session: AVCaptureSession { get }
-    func start(deviceID: String)
+    func start(deviceID: String, analyze: Bool)
     func stop()
     func setHandlers(snapshot: @escaping @MainActor @Sendable (FaceSnapshot) -> Void,
                      status: @escaping @MainActor @Sendable (CameraStatus) -> Void)
@@ -30,6 +30,7 @@ final class CameraEngine: NSObject, CameraDriving, AVCaptureVideoDataOutputSampl
     private var configured = false
     private var wantsCapture = false
     private var askedPermission = false
+    private var analyze = false
     private var nextFrame: UInt64 = 0
     private let logger = Logger(subsystem: "com.macfaceai.MacFaceAI", category: "camera")
 
@@ -59,8 +60,9 @@ final class CameraEngine: NSObject, CameraDriving, AVCaptureVideoDataOutputSampl
         }
     }
 
-    func start(deviceID: String) {
+    func start(deviceID: String, analyze: Bool) {
         sessionQueue.async { [weak self] in
+            self?.outputQueue.async { [weak self] in self?.analyze = analyze }
             self?.selectedID = deviceID
             self?.wantsCapture = true
             self?.startOnSessionQueue()
@@ -208,7 +210,7 @@ final class CameraEngine: NSObject, CameraDriving, AVCaptureVideoDataOutputSampl
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         nextFrame += 1
-        let snapshot = analyzer.analyze(pixelBuffer: pixelBuffer, frameID: nextFrame, embed: true)
+        let snapshot = analyzer.analyze(pixelBuffer: pixelBuffer, frameID: nextFrame, embed: analyze)
         emit(snapshot: snapshot)
     }
 

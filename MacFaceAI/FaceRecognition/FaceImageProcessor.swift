@@ -7,7 +7,7 @@ final class FaceImageProcessor: @unchecked Sendable {
     private let context = CIContext(options: [.cacheIntermediates: false])
     private let outputSide = 224
 
-    func alignedFace(pixelBuffer: CVPixelBuffer, observation: VNFaceObservation) -> (image: CGImage, geometry: [Float], eyeOpenness: Float?)? {
+    func alignedFace(pixelBuffer: CVPixelBuffer, observation: VNFaceObservation, render: Bool) -> (image: CGImage?, geometry: [Float], eyeOpenness: Float?)? {
         guard let landmarks = observation.landmarks else { return nil }
         let imageSize = CGSize(
             width: CVPixelBufferGetWidth(pixelBuffer),
@@ -22,6 +22,7 @@ final class FaceImageProcessor: @unchecked Sendable {
             return nil
         }
         let openness = FaceGeometry.eyeOpenness(leftEye: leftEye, rightEye: rightEye)
+        guard render else { return (nil, geometry, openness) }
         guard let image = renderAligned(
             pixelBuffer: pixelBuffer,
             left: leftCenter,
