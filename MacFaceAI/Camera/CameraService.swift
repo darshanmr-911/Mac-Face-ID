@@ -28,10 +28,10 @@ final class CameraService {
         )
     }
 
-    func acquire() {
+    func acquire(deviceID: String = "") {
         clients += 1
         if clients == 1 {
-            engine.start()
+            engine.start(deviceID: deviceID)
         }
     }
 

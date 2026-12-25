@@ -1,4 +1,10 @@
 import SwiftUI
+import AVFoundation
+
+private enum SetupStep {
+    case welcome, permission, camera, enroll, verify, protection, done
+}
+
 
 private enum AppSection: String, CaseIterable, Identifiable {
     case overview
@@ -32,6 +38,11 @@ private enum CaptureFlow: Equatable {
 
 struct ContentView: View {
     @Environment(AppState.self) private var appState
+    @AppStorage("setupComplete") private var setupComplete = false
+    @AppStorage("cameraID") private var cameraID = ""
+    @AppStorage("showCapsule") private var showCapsule = true
+    @State private var setup = SetupStep.welcome
+    @State private var verificationTarget: UUID?
     @State private var settingsStore = SettingsStore()
     @State private var library = FaceLibrary(keychain: KeychainStore(service: "com.macfaceai.MacFaceAI"))
     @State private var passwordService = PasswordService(keychain: KeychainStore(service: "com.macfaceai.MacFaceAI"))
@@ -95,6 +106,7 @@ struct ContentView: View {
             stopCapture()
             statusMessage = "Camera timed out. Check lighting and start again."
         }
+        .tint(.cyan)
         .preferredColorScheme(preferredColorScheme)
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { stopCapture() }
@@ -149,6 +161,7 @@ struct ContentView: View {
                     subtitle: "Private, on-device face matching for this app."
                 )
 
+                if !setupComplete { setupGuide }
                 HStack(spacing: 16) {
                     metricCard(title: "Enrolled faces", value: "\(library.profiles.count)", symbol: "person.2")
                     metricCard(title: "Camera", value: camera.status == .running ? "Active" : "Standby", symbol: "camera")
@@ -177,7 +190,7 @@ struct ContentView: View {
                                     .strokeBorder(.white.opacity(0.12), lineWidth: 1)
                             }
                             .overlay(alignment: .top) {
-                                scannerNotch
+                                statusCapsule
                                     .padding(.top, 12)
                             }
                             .overlay(alignment: .bottomLeading) {
@@ -213,7 +226,7 @@ struct ContentView: View {
                                 Text("Run an on-device comparison against your enrolled profiles.")
                                     .font(.subheadline)
                                     .foregroundStyle(.secondary)
-                                if settingsStore.settings.requireLiveness {
+                                if settingsStore.settings.requireLiveness || setup == .verify {
                                     livenessProgress
                                 }
                                 Button(flow == .recognizing ? "Stop recognition" : "Start recognition") {
@@ -281,6 +294,9 @@ struct ContentView: View {
 
                 GroupBox {
                     VStack(alignment: .leading, spacing: 14) {
+                        if !setupComplete && setup == .enroll {
+                            Label("Step 4 · Register, blink and turn when prompted", systemImage: "person.viewfinder")
+                        }
                         Text("Register a face")
                             .font(.headline)
                         Text("Complete the movement check, then face forward for six samples.")
@@ -307,7 +323,7 @@ struct ContentView: View {
                                 .frame(height: 250)
                                 .clipShape(RoundedRectangle(cornerRadius: 14))
                                 .overlay(alignment: .top) {
-                                    scannerNotch
+                                    statusCapsule
                                         .padding(.top, 12)
                                 }
                         }
@@ -340,6 +356,9 @@ struct ContentView: View {
                                     .font(.system(size: 32))
                                     .foregroundStyle(.tint)
                                 VStack(alignment: .leading, spacing: 4) {
+                                    if profile.samples.contains(where: { $0.alignmentVersion != 2 }) {
+                                        Text("Older alignment · Register again to match").foregroundStyle(.orange)
+                                    }
                                     Text(profile.displayName)
                                         .font(.headline)
                                     Text("\(profile.samples.count) samples · Updated \(profile.updatedAt.formatted(date: .abbreviated, time: .shortened))")
@@ -369,6 +388,15 @@ struct ContentView: View {
         Form {
             pageHeader(title: "Settings", subtitle: "Tune local matching and app appearance.")
 
+            Section("Camera") {
+                cameraPicker
+                Toggle("Top-center preview status", isOn: $showCapsule)
+                Button("Review setup") {
+                    setupComplete = false
+                    setup = .welcome
+                    section = .overview
+                }
+            }
             Section("Recognition") {
                 Toggle("Require blink and head-turn liveness check", isOn: $settingsStore.settings.requireLiveness)
                 VStack(alignment: .leading, spacing: 6) {
@@ -463,23 +491,79 @@ struct ContentView: View {
         .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
     }
 
-    private var scannerNotch: some View {
-        HStack(spacing: 8) {
-            Image(systemName: flow == .enrolling ? "person.crop.circle.badge.plus" : "waveform.path.ecg")
-                .symbolEffect(.pulse, options: .repeating, isActive: flow != .idle)
-            Text(flow == .enrolling ? "Registering face" : "Face scanner")
-                .font(.caption.weight(.semibold))
-            if flow != .idle {
-                Circle()
-                    .fill(.green)
-                    .frame(width: 6, height: 6)
+    private var cameraPicker: some View {
+        Picker("Camera", selection: $cameraID) {
+            Text("Automatic").tag("")
+            ForEach(CameraEngine.devices, id: \.uniqueID) { device in
+                Text(device.localizedName).tag(device.uniqueID)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .foregroundStyle(.white)
-        .background(.black.opacity(0.82), in: Capsule())
-        .animation(.easeInOut(duration: 0.2), value: flow)
+        .disabled(isCameraActive)
+    }
+
+    private var setupGuide: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            switch setup {
+            case .welcome:
+                Text("Welcome to MacFace AI").font(.title2.bold())
+                Text("Try face matching inside this app. Images stay in memory. Encrypted templates stay on this Mac. A webcam can be fooled by replay. This cannot unlock macOS.")
+                Button("Set up this Mac") { setup = .permission }
+            case .permission:
+                Text("2 · Allow the camera for live analysis").font(.headline)
+                Text("If blocked, open System Settings → Privacy & Security → Camera, enable MacFace AI and reopen it.")
+                Button("Check camera permission") {
+                    Task {
+                        if await AVCaptureDevice.requestAccess(for: .video) { setup = .camera }
+                    }
+                }
+            case .camera:
+                Text("3 · Choose a camera").font(.headline)
+                cameraPicker
+                Text(camera.dashboardStatus)
+                Button("Continue to registration") { setup = .enroll; section = .faces }
+                    .disabled(CameraEngine.devices.isEmpty)
+            case .enroll:
+                Button("Return to registration") { section = .faces }
+            case .verify:
+                Text("6 · Verify the new profile").font(.headline)
+                Text("Look straight ahead, then follow the movement prompts below.")
+                Button("Verify my face") { beginRecognition() }.disabled(isCameraActive)
+            case .protection:
+                Text("7 · Optional protection").font(.headline)
+                protectionControl
+                Button("Finish and open dashboard") { setupComplete = true; setup = .done }
+                    .disabled(isTouchIDRunning)
+            case .done: EmptyView()
+            }
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.cyan.opacity(0.08), in: RoundedRectangle(cornerRadius: 18))
+    }
+
+    @ViewBuilder private var statusCapsule: some View {
+        if showCapsule {
+            HStack(spacing: 10) {
+                if flow != .idle {
+                    ProgressView(value: Double(livenessPhase.stepIndex), total: 4)
+                        .progressViewStyle(.circular)
+                        .controlSize(.small)
+                    Text(livenessPhase.title)
+                } else if let decision = matchDecision {
+                    Label(decision.accepted ? "Matched" : "No match",
+                          systemImage: decision.accepted ? "checkmark.circle.fill" : "xmark.circle.fill")
+                        .foregroundStyle(decision.accepted ? Color.mint : Color.orange)
+                } else {
+                    Label(isCameraActive ? "Preview" : "Standby", systemImage: "viewfinder")
+                }
+            }
+            .font(.caption.bold())
+            .foregroundStyle(.cyan)
+            .padding(.horizontal, 16).padding(.vertical, 9)
+            .background(.black.opacity(0.86), in: Capsule())
+            .overlay(Capsule().stroke(.cyan.opacity(0.35)))
+            .animation(.easeInOut(duration: 0.25), value: livenessPhase)
+        }
     }
 
     private func pageHeader(title: String, subtitle: String) -> some View {
@@ -549,7 +633,7 @@ struct ContentView: View {
     private func startPreview() {
         guard !isCameraActive else { return }
         captureID = UUID()
-        camera.acquire()
+        camera.acquire(deviceID: cameraID)
         isCameraActive = true
     }
 
@@ -609,7 +693,7 @@ struct ContentView: View {
     private func processLatestSnapshot() {
         guard let snapshot = camera.snapshot else { return }
 
-        if flow != .idle && (flow == .enrolling || settingsStore.settings.requireLiveness) {
+        if flow != .idle && (flow == .enrolling || setup == .verify || settingsStore.settings.requireLiveness) {
             livenessPhase = livenessDetector.ingest(
                 PoseSample(
                     time: snapshot.time,
@@ -667,6 +751,12 @@ struct ContentView: View {
         do {
             try library.upsert(displayName: profileName, samples: Array(enrollmentSamples.prefix(enrollmentSampleLimit)))
             statusMessage = "\(profileName.trimmingCharacters(in: .whitespacesAndNewlines)) was enrolled on this Mac."
+            if !setupComplete {
+                let name = profileName.trimmingCharacters(in: .whitespacesAndNewlines)
+                verificationTarget = library.profiles.first { $0.displayName == name }?.id
+                setup = .verify
+                section = .overview
+            }
             profileName = ""
             flow = .idle
             stopCapture()
@@ -685,6 +775,9 @@ struct ContentView: View {
             profiles: library.profiles,
             threshold: settingsStore.settings.similarityThreshold
         )
+        if setup == .verify, decision.accepted, decision.profileID == verificationTarget {
+            setup = .protection
+        }
         matchDecision = decision
         settingsStore.settings.lastResult = LastAuthResult(
             date: Date(),

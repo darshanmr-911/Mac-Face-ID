@@ -42,7 +42,7 @@ struct AppSettings: Codable, Equatable, Sendable {
         allowTouchID: true,
         successfulAuthentications: 0,
         lastResult: nil,
-        appearance: .system
+        appearance: .dark
     )
 
     private enum CodingKeys: String, CodingKey {

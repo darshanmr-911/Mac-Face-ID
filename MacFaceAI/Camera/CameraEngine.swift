@@ -12,7 +12,7 @@ enum CameraStatus: Equatable, Sendable {
 
 protocol CameraDriving {
     var session: AVCaptureSession { get }
-    func start()
+    func start(deviceID: String)
     func stop()
     func setHandlers(snapshot: @escaping @MainActor @Sendable (FaceSnapshot) -> Void,
                      status: @escaping @MainActor @Sendable (CameraStatus) -> Void)
@@ -26,6 +26,7 @@ final class CameraEngine: NSObject, CameraDriving, AVCaptureVideoDataOutputSampl
     private let callbackLock = NSLock()
     private var snapshotHandler: (@MainActor @Sendable (FaceSnapshot) -> Void)?
     private var statusHandler: (@MainActor @Sendable (CameraStatus) -> Void)?
+    private var selectedID = ""
     private var configured = false
     private var wantsCapture = false
     private var askedPermission = false
@@ -58,8 +59,9 @@ final class CameraEngine: NSObject, CameraDriving, AVCaptureVideoDataOutputSampl
         }
     }
 
-    func start() {
+    func start(deviceID: String) {
         sessionQueue.async { [weak self] in
+            self?.selectedID = deviceID
             self?.wantsCapture = true
             self?.startOnSessionQueue()
         }
@@ -139,7 +141,7 @@ final class CameraEngine: NSObject, CameraDriving, AVCaptureVideoDataOutputSampl
         defer { session.commitConfiguration() }
         session.sessionPreset = .high
 
-        guard let device = Self.selectDevice() else {
+        guard let device = selectedID.isEmpty ? Self.selectDevice() : Self.devices.first(where: { $0.uniqueID == selectedID }) else {
             throw MacFaceError.message("No camera was found. Connect a camera or use the built-in MacBook camera.")
         }
         let input = try AVCaptureDeviceInput(device: device)
@@ -183,19 +185,24 @@ final class CameraEngine: NSObject, CameraDriving, AVCaptureVideoDataOutputSampl
         }
     }
 
-    private static func selectDevice() -> AVCaptureDevice? {
+    static var devices: [AVCaptureDevice] {
         let discovery = AVCaptureDevice.DiscoverySession(
             deviceTypes: [.builtInWideAngleCamera, .continuityCamera, .external],
             mediaType: .video,
             position: .unspecified
         )
-        if let builtInFront = discovery.devices.first(where: { $0.deviceType == .builtInWideAngleCamera && $0.position == .front }) {
+        return discovery.devices
+    }
+
+    private static func selectDevice() -> AVCaptureDevice? {
+        let available = devices
+        if let builtInFront = available.first(where: { $0.deviceType == .builtInWideAngleCamera && $0.position == .front }) {
             return builtInFront
         }
-        if let builtIn = discovery.devices.first(where: { $0.deviceType == .builtInWideAngleCamera }) {
+        if let builtIn = available.first(where: { $0.deviceType == .builtInWideAngleCamera }) {
             return builtIn
         }
-        return discovery.devices.first
+        return available.first
     }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
